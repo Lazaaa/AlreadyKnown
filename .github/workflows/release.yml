@@ -1,0 +1,78 @@
+name: Release
+
+# Every push to main that changes the addon makes a new release, stepping the
+# patch number of the 1.0.x line: 1.0.0 -> 1.0.1 -> 1.0.2 ...
+# The new version is written back into AlreadyKnown/AlreadyKnown.toc.
+# If the TOC already holds a version that has no release yet (e.g. you set
+# 1.4.0 by hand), that version is released as it is.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "AlreadyKnown/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          toc=AlreadyKnown/AlreadyKnown.toc
+          cur=$(grep -m1 '^## Version:' "$toc" | sed 's/^## Version:[[:space:]]*//' | tr -d '\r[:space:]')
+          if [ -z "$cur" ]; then echo "No version in the TOC" >&2; exit 1; fi
+          if gh release view "v$cur" > /dev/null 2>&1; then
+            # already released: next patch of the 1.0.x line
+            last=$(gh release list --limit 200 --json tagName --jq '.[].tagName' \
+                   | grep -E '^v1\.0\.[0-9]+$' | sed 's/^v1\.0\.//' | sort -n | tail -1)
+            [ -z "$last" ] && last=-1
+            new="1.0.$((last + 1))"
+            sed -i "s/^## Version:.*/## Version: $new/" "$toc"
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+          else
+            new="$cur"
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$new" >> "$GITHUB_OUTPUT"
+          echo "Version: $new"
+
+      - name: Write the new version back
+        if: steps.version.outputs.bumped == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add AlreadyKnown/AlreadyKnown.toc
+          git commit -m "Version ${{ steps.version.outputs.version }}"
+          git push
+
+      - name: Build zip
+        run: zip -r "AlreadyKnown-${{ steps.version.outputs.version }}.zip" AlreadyKnown
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          printf '%s\n' \
+            "Marks recipes, patterns, plans and schematics you already know at vendors and in the auction house (WoW 1.12 / Emberveil)." \
+            "" \
+            "Install: extract the zip into \`Interface\\AddOns\` (it contains the \`AlreadyKnown\` folder)." \
+            "" \
+            "Commands: \`/rpt\` (see the README)." > notes.md
+          gh release create "v$v" "AlreadyKnown-$v.zip" \
+            --title "AlreadyKnown $v" \
+            --notes-file notes.md \
+            --target "$(git rev-parse HEAD)"

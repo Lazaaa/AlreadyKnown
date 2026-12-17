@@ -1,0 +1,8 @@
+## Interface: 11200
+## Title: AlreadyKnown
+## Notes: Marks recipes, patterns, plans and schematics you already know at vendors and in the auction house (green icon).
+## Notes-zhCN: 在商人和拍卖行中标记你已学会的配方、图样、设计图和结构图 (绿色图标)。
+## Author: Kharon
+## Version: 1.0.0
+## SavedVariables: AlreadyKnownDB
+AlreadyKnown.lua
